@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- No dangerous permissions are declared here: the APP declares exactly what it uses (see docs/PLATFORMS.md). -->
+    <application>
+        <provider
+            android:name="dev.permissionkit.PermissionKitInitProvider"
+            android:authorities="${applicationId}.permissionkit-init"
+            android:exported="false"
+            android:initOrder="100" />
+    </application>
+</manifest>
