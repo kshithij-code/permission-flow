@@ -58,7 +58,7 @@ rationale should show ⇒ `Denied`; otherwise after we asked ⇒ `PermanentlyDen
 ### State mapping
 | Framework | Mapping |
 |---|---|
-| CoreLocation | WhenInUse/Always + full accuracy ⇒ Fine `Granted`; reduced accuracy ⇒ Fine `Limited`, Coarse `Granted`; Background only with `Always`; denied ⇒ `PermanentlyDenied`; restricted ⇒ `Restricted` |
+| CoreLocation | WhenInUse/Always + full accuracy ⇒ Fine `Granted`; on iOS 14+, reduced accuracy ⇒ Fine `Limited`, Coarse `Granted`; Background only with `Always`; denied ⇒ `PermanentlyDenied`; restricted ⇒ `Restricted` |
 | AVFoundation / Contacts / Speech / Motion | authorized ⇒ Granted, denied ⇒ PermanentlyDenied, restricted ⇒ Restricted (iOS 18 limited contacts ⇒ Limited) |
 | Photos | `.limited` ⇒ `Limited` |
 | UserNotifications | provisional ⇒ `Limited`, ephemeral ⇒ `Granted` |
@@ -71,7 +71,8 @@ rationale should show ⇒ `Denied`; otherwise after we asked ⇒ `PermanentlyDen
 * Once a permission was asked, iOS never prompts again: use `openSettings()`.
 * Changing a permission in Settings may terminate the app on some iOS versions; state is re-read on relaunch.
 * CoreMotion has no request API; the first activity query raises the prompt.
-* Bluetooth service state is `Unknown` until Bluetooth permission is decided (touching the manager earlier would prompt).
+* Bluetooth service state is `Unknown` until Bluetooth permission is decided (touching the manager earlier would prompt). A Bluetooth permission request waits up to 30 seconds for an authorization callback, then returns the latest status rather than blocking later queued requests indefinitely.
+* iOS 14-only Photos access-level and precise-location APIs are guarded; older iOS versions use the legacy Photos APIs and treat location authorization as full accuracy.
 * Foreground = `WillEnterForeground`; system alerts (permission dialogs) do not count as backgrounding.
 * The iOS 17 calendar API and iOS 18 contacts status require a recent Xcode SDK.
 

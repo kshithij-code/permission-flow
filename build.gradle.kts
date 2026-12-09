@@ -5,4 +5,11 @@ plugins {
     alias(libs.plugins.composeCompiler) apply false
     alias(libs.plugins.androidApplication) apply false
     alias(libs.plugins.kotlinAndroid) apply false
+
+    alias(libs.plugins.maven.publish) apply false
+}
+
+allprojects {
+    group = "io.github.kshithij-code"
+    version = "0.1.0"
 }

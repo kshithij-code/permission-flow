@@ -26,6 +26,7 @@ import kotlin.coroutines.resume
 
 private const val PROMPT_APPEAR_TIMEOUT_MS = 1200L
 private const val SETTLE_MS = 600L
+private const val BLUETOOTH_AUTHORIZATION_TIMEOUT_MS = 30_000L
 private const val ASKED_ALWAYS = "permissionkit.askedAlways"
 
 internal fun iosMajorVersion(): Int = UIDevice.currentDevice.systemVersion.substringBefore('.').toIntOrNull() ?: 0
@@ -65,7 +66,14 @@ internal class IosPermissionDelegate(
             else -> emptyList()
         }
         // Requesting without the key CRASHES the app on iOS, so this check gates every native request.
-        val missing = keys.filter { NSBundle.mainBundle.objectForInfoDictionaryKey(it) == null }
+        val missing = keys.filter { NSBundle.mainBundle.objectForInfoDictionaryKey(it) == null }.toMutableList()
+        val purpose = options.preciseLocationPurposeKey
+        if (permission == Permission.FineLocation && iosMajorVersion() >= 14 && purpose != null) {
+            val descriptions = NSBundle.mainBundle.objectForInfoDictionaryKey("NSLocationTemporaryUsageDescriptionDictionary") as? NSDictionary
+            if (descriptions?.objectForKey(purpose) == null) {
+                missing += "NSLocationTemporaryUsageDescriptionDictionary[$purpose]"
+            }
+        }
         return if (missing.isEmpty()) null
         else PermissionError(PermissionErrorKind.MissingInfoPlistKey, "Add to Info.plist: ${missing.joinToString()}")
     }
@@ -89,7 +97,7 @@ internal class IosPermissionDelegate(
     private suspend fun locationStatus(p: Permission): PermissionResult {
         val m = bridges.location().manager
         fun authorized(): PermissionResult =
-            if (p == Permission.FineLocation && m.accuracyAuthorization == CLAccuracyAuthorizationReducedAccuracy) PermissionResult.Limited
+            if (p == Permission.FineLocation && iosMajorVersion() >= 14 && m.accuracyAuthorization == CLAccuracyAuthorizationReducedAccuracy) PermissionResult.Limited
             else PermissionResult.Granted
         return when (m.authorizationStatus) {
             kCLAuthorizationStatusNotDetermined -> PermissionResult.NotDetermined
@@ -123,7 +131,10 @@ internal class IosPermissionDelegate(
         }
     }
 
-    private fun photosStatus(): PermissionResult = when (PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelReadWrite)) {
+    private fun photosStatus(): PermissionResult = when (
+        if (iosMajorVersion() >= 14) PHPhotoLibrary.authorizationStatusForAccessLevel(PHAccessLevelReadWrite)
+        else PHPhotoLibrary.authorizationStatus()
+    ) {
         PHAuthorizationStatusAuthorized -> PermissionResult.Granted
         PHAuthorizationStatusLimited -> PermissionResult.Limited
         PHAuthorizationStatusDenied -> PermissionResult.PermanentlyDenied
@@ -233,7 +244,7 @@ internal class IosPermissionDelegate(
             }
         }
         val purpose = options.preciseLocationPurposeKey
-        if (Permission.FineLocation in batch && purpose != null &&
+        if (iosMajorVersion() >= 14 && Permission.FineLocation in batch && purpose != null &&
             m.accuracyAuthorization == CLAccuracyAuthorizationReducedAccuracy &&
             (m.authorizationStatus == kCLAuthorizationStatusAuthorizedWhenInUse || m.authorizationStatus == kCLAuthorizationStatusAuthorizedAlways)
         ) {
@@ -248,7 +259,11 @@ internal class IosPermissionDelegate(
     }
 
     private suspend fun requestPhotos() = suspendCancellableCoroutine<Unit> { c ->
-        PHPhotoLibrary.requestAuthorizationForAccessLevel(PHAccessLevelReadWrite) { _ -> if (c.isActive) c.resume(Unit) }
+        if (iosMajorVersion() >= 14) {
+            PHPhotoLibrary.requestAuthorizationForAccessLevel(PHAccessLevelReadWrite) { _ -> if (c.isActive) c.resume(Unit) }
+        } else {
+            PHPhotoLibrary.requestAuthorization { _ -> if (c.isActive) c.resume(Unit) }
+        }
     }
 
     private suspend fun requestNotifications() = suspendCancellableCoroutine<Unit> { c ->
@@ -286,10 +301,11 @@ internal class IosPermissionDelegate(
         val bridge = bridges.bluetooth()
         if (CBManager.authorization != CBManagerAuthorizationNotDetermined) return
         bridge.start() // creating the central manager is what raises the prompt
-        // Wait for the decision; poll-bounded so a missed callback can never hang the queue.
-        while (CBManager.authorization == CBManagerAuthorizationNotDetermined) {
-            withTimeoutOrNull(1000) { bridge.updates.first() }
-        }
+        awaitBluetoothAuthorizationDecision(
+            timeoutMillis = BLUETOOTH_AUTHORIZATION_TIMEOUT_MS,
+            isDecided = { CBManager.authorization != CBManagerAuthorizationNotDetermined },
+            updates = bridge.updates,
+        )
     }
 
     override fun openSettings(target: SettingsTarget): Boolean {
@@ -312,3 +328,12 @@ internal class IosPermissionDelegate(
         if (iosMajorVersion() >= 16) platform.UIKit.UIApplicationOpenNotificationSettingsURLString
         else platform.UIKit.UIApplicationOpenSettingsURLString
 }
+
+internal suspend fun awaitBluetoothAuthorizationDecision(
+    timeoutMillis: Long,
+    isDecided: () -> Boolean,
+    updates: Flow<Unit>,
+): Boolean = withTimeoutOrNull(timeoutMillis) {
+    while (!isDecided()) updates.first()
+    true
+} ?: false

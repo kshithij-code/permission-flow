@@ -3,6 +3,8 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
     alias(libs.plugins.androidLibrary)
+
+    alias(libs.plugins.maven.publish)
 }
 
 kotlin {
@@ -33,7 +35,7 @@ kotlin {
 }
 
 android {
-    namespace = "dev.permissionkit"
+    namespace = "dev.permissionflow"
     compileSdk = 35
     defaultConfig {
         minSdk = 24
@@ -42,5 +44,41 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+mavenPublishing {
+    publishToMavenCentral()
+
+    coordinates(
+        groupId = "io.github.kshithij-code",
+        artifactId = "permissions-core",
+        version = "0.1.0"
+    )
+
+    pom {
+        name = "Permission Flow Core"
+        description = "Event-driven Kotlin Multiplatform permission management."
+        url = "https://github.com/kshithij-code/permission-flow"
+
+        licenses {
+            license {
+                name = "The Apache License, Version 2.0"
+                url = "https://www.apache.org/licenses/LICENSE-2.0.txt"
+                distribution = "https://www.apache.org/licenses/LICENSE-2.0.txt"
+            }
+        }
+
+        developers {
+            developer {
+                id = "kshithij-code"
+                url = "https://github.com/kshithij-code"
+            }
+        }
+
+        scm {
+            url = "https://github.com/kshithij-code/permission-flow"
+            connection = "scm:git:git://github.com/kshithij-code/permission-flow.git"
+            developerConnection = "scm:git:ssh://git@github.com/kshithij-code/permission-flow.git"
+        }
     }
 }
