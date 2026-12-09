@@ -4,6 +4,11 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+repositories {
+    google()
+    mavenCentral()
+}
+
 android {
     namespace = "com.example.libtest"
     compileSdk = 36
@@ -56,6 +61,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
-    implementation(project(":permissions-core"))
-    implementation(project(":permissions-compose"))
+//    implementation(project(":permissions-core"))
+//    implementation(project(":permissions-compose"))
+    implementation("io.github.kshithij-code:permissions-core:0.1.0")
+    implementation("io.github.kshithij-code:permissions-compose:0.1.0")
 }

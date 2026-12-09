@@ -1,7 +1,7 @@
 package dev.permissionkit
 
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.BufferOverflow
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -19,12 +19,12 @@ import platform.CoreBluetooth.CBManagerStateUnsupported
 import platform.CoreLocation.CLLocationManager
 import platform.CoreLocation.CLLocationManagerDelegateProtocol
 import platform.Foundation.NSNotificationCenter
-import platform.Foundation.NSObject
 import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIApplicationDidBecomeActiveNotification
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
 import platform.UIKit.UIApplicationWillEnterForegroundNotification
 import platform.UIKit.UIApplicationWillResignActiveNotification
+import platform.darwin.NSObject
 
 /** CLLocationManager must be created on the main thread or its delegate callbacks never fire. */
 internal class LocationBridge : NSObject(), CLLocationManagerDelegateProtocol {

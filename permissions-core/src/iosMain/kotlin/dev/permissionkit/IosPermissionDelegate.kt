@@ -97,7 +97,7 @@ internal class IosPermissionDelegate(
     private suspend fun locationStatus(p: Permission): PermissionResult {
         val m = bridges.location().manager
         fun authorized(): PermissionResult =
-            if (p == Permission.FineLocation && iosMajorVersion() >= 14 && m.accuracyAuthorization == CLAccuracyAuthorizationReducedAccuracy) PermissionResult.Limited
+            if (p == Permission.FineLocation && iosMajorVersion() >= 14 && m.accuracyAuthorization == CLAccuracyAuthorization.CLAccuracyAuthorizationReducedAccuracy) PermissionResult.Limited
             else PermissionResult.Granted
         return when (m.authorizationStatus) {
             kCLAuthorizationStatusNotDetermined -> PermissionResult.NotDetermined
@@ -150,7 +150,8 @@ internal class IosPermissionDelegate(
         else -> PermissionResult.NotDetermined
     }
 
-    private fun calendarStatus(): PermissionResult = when (EKEventStore.authorizationStatusForEntityType(EKEntityTypeEvent)) {
+    private fun calendarStatus(): PermissionResult = when (EKEventStore.authorizationStatusForEntityType(
+        EKEntityType.EKEntityTypeEvent)) {
         EKAuthorizationStatusAuthorized -> PermissionResult.Granted // == FullAccess on iOS 17+
         4L -> PermissionResult.Limited // EKAuthorizationStatusWriteOnly
         EKAuthorizationStatusDenied -> PermissionResult.PermanentlyDenied
@@ -159,9 +160,9 @@ internal class IosPermissionDelegate(
     }
 
     private fun speechStatus(): PermissionResult = when (SFSpeechRecognizer.authorizationStatus()) {
-        SFSpeechRecognizerAuthorizationStatusAuthorized -> PermissionResult.Granted
-        SFSpeechRecognizerAuthorizationStatusDenied -> PermissionResult.PermanentlyDenied
-        SFSpeechRecognizerAuthorizationStatusRestricted -> PermissionResult.Restricted
+        SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusAuthorized -> PermissionResult.Granted
+        SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusDenied -> PermissionResult.PermanentlyDenied
+        SFSpeechRecognizerAuthorizationStatus.SFSpeechRecognizerAuthorizationStatusRestricted -> PermissionResult.Restricted
         else -> PermissionResult.NotDetermined
     }
 
@@ -245,7 +246,7 @@ internal class IosPermissionDelegate(
         }
         val purpose = options.preciseLocationPurposeKey
         if (iosMajorVersion() >= 14 && Permission.FineLocation in batch && purpose != null &&
-            m.accuracyAuthorization == CLAccuracyAuthorizationReducedAccuracy &&
+            m.accuracyAuthorization == CLAccuracyAuthorization.CLAccuracyAuthorizationReducedAccuracy &&
             (m.authorizationStatus == kCLAuthorizationStatusAuthorizedWhenInUse || m.authorizationStatus == kCLAuthorizationStatusAuthorizedAlways)
         ) {
             suspendCancellableCoroutine<Unit> { c ->
@@ -282,7 +283,7 @@ internal class IosPermissionDelegate(
         if (iosMajorVersion() >= 17) {
             eventStore.requestFullAccessToEventsWithCompletion { _, _ -> if (c.isActive) c.resume(Unit) }
         } else {
-            eventStore.requestAccessToEntityType(EKEntityTypeEvent) { _, _ -> if (c.isActive) c.resume(Unit) }
+            eventStore.requestAccessToEntityType(EKEntityType.EKEntityTypeEvent) { _, _ -> if (c.isActive) c.resume(Unit) }
         }
     }
 

@@ -48,6 +48,7 @@ android {
 }
 mavenPublishing {
     publishToMavenCentral()
+    signAllPublications()
 
     coordinates(
         groupId = "io.github.kshithij-code",
