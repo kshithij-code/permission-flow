@@ -106,7 +106,7 @@ internal class DefaultPermissionManager(
     override fun openSettings(target: SettingsTarget): Boolean = delegate.openSettings(target)
 
     override fun close() {
-        components.close()
         scope.cancel()
+        components.close()
     }
 }

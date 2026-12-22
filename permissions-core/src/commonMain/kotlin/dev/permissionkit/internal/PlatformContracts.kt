@@ -5,29 +5,29 @@ import kotlinx.coroutines.flow.Flow
 enum class AppLifecycleEvent { Foreground, Background }
 
 /** Thrown by platform code to fail a request with a specific [PermissionError]. */
-internal class PermissionPlatformException(val error: PermissionError) : RuntimeException(error.message, error.cause)
+internal class PermissionPlatformException(error: PermissionError) : PermissionProviderException(error)
 
-/** Everything platform-specific about permissions. Implemented in androidMain / iosMain and by test fakes. */
-internal interface PlatformPermissionDelegate {
-    /** Platform-specific dependency rules. Android and iOS deliberately differ. */
+/** Composed permission behavior passed to the shared engine; production instances route only to selected providers. */
+internal interface PlatformPermissionDelegate : SettingsOpener {
+    /** Selected provider dependency rules. */
     val defaultDependencies: Map<Permission, List<Dependency>>
 
-    /** Native "something may have changed" callbacks (iOS location/Bluetooth delegates). Android: empty. */
+    /** Native callbacks contributed by selected providers. */
     val nativeChanges: Flow<Set<Permission>>
 
-    /** Null when the host app is correctly configured (manifest entry / Info.plist key). */
+    /** Null when the selected provider's host configuration is correct. */
     fun configurationError(permission: Permission): PermissionError?
 
     /** Read the current state. Must never prompt. */
     suspend fun status(permission: Permission): PermissionResult
 
-    /** Split one dependency stage into native requests that may run together (Android: one batch; iOS: per native authorization). */
+    /** Split one dependency stage into native requests that a selected provider may perform together. */
     fun partition(permissions: Set<Permission>): List<Set<Permission>>
 
     /** Perform ONE native request for [batch] and return fresh states. May throw [PermissionPlatformException]. */
     suspend fun request(batch: Set<Permission>): Map<Permission, PermissionResult>
 
-    fun openSettings(target: SettingsTarget): Boolean
+    override fun openSettings(target: SettingsTarget): Boolean
 }
 
 internal interface AppLifecycleObserver {
@@ -40,11 +40,30 @@ internal interface DeviceServiceMonitor {
     fun changes(service: DeviceService): Flow<ServiceState>
 }
 
+/** Platform fallback for app/service settings not handled by a selected provider. */
+internal fun interface SettingsOpener {
+    fun openSettings(target: SettingsTarget): Boolean
+}
+
 internal class PlatformComponents(
     val delegate: PlatformPermissionDelegate,
     val lifecycle: AppLifecycleObserver,
     val services: DeviceServiceMonitor,
     val close: () -> Unit,
+    val settings: SettingsOpener = delegate,
 )
+
+/** Used only as the base platform's no-provider permission behavior. */
+internal object UnsupportedPlatformPermissionDelegate : PlatformPermissionDelegate {
+    override val defaultDependencies: Map<Permission, List<Dependency>> = emptyMap()
+    override val nativeChanges: Flow<Set<Permission>> = kotlinx.coroutines.flow.emptyFlow()
+    override fun configurationError(permission: Permission): PermissionError? = null
+    override suspend fun status(permission: Permission): PermissionResult = PermissionResult.Unsupported
+    override fun partition(permissions: Set<Permission>): List<Set<Permission>> =
+        if (permissions.isEmpty()) emptyList() else listOf(permissions)
+    override suspend fun request(batch: Set<Permission>): Map<Permission, PermissionResult> =
+        batch.associateWith { PermissionResult.Unsupported }
+    override fun openSettings(target: SettingsTarget): Boolean = false
+}
 
 internal expect fun createPlatformComponents(config: PermissionManagerConfig): PlatformComponents

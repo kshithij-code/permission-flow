@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Show your current location for the permission demo.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Demonstrate background location permission handling.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Demonstrate camera permission handling.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Demonstrate microphone permission handling.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Demonstrate photo and video library permission handling.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Demonstrate contacts permission handling.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Demonstrate full calendar access.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Demonstrate calendar access on earlier iOS versions.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Demonstrate speech recognition permission handling.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Demonstrate motion and fitness permission handling.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Demonstrate Bluetooth permission handling.</string>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+</dict>
+</plist>

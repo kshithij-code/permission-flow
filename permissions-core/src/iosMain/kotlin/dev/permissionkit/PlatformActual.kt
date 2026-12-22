@@ -7,11 +7,11 @@ internal actual fun currentTimeMillis(): Long = (NSDate().timeIntervalSince1970 
 
 internal actual fun createPlatformComponents(config: PermissionManagerConfig): PlatformComponents {
     val appState = IosAppStateObserver()
-    val bridges = IosNativeBridges()
     return PlatformComponents(
-        delegate = IosPermissionDelegate(config.ios, appState, bridges),
+        delegate = UnsupportedPlatformPermissionDelegate,
         lifecycle = appState,
-        services = IosDeviceServiceMonitor(bridges),
-        close = { appState.close(); bridges.close() },
+        services = IosDeviceServiceMonitor(),
+        close = { appState.close() },
+        settings = IosSettingsDelegate(),
     )
 }

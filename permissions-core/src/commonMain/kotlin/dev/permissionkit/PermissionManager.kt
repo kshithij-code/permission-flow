@@ -51,8 +51,8 @@ data class PermissionManagerConfig(
  * The manager never presents app-owned UI. Use [events] for transitions and [states] as the latest source of truth.
  * Register permissions to monitor them, or call [request] directly (requests register their permissions automatically).
  *
- * Create an independent manager with [create], or reuse the process-wide default instance with [getInstance]. Close only
- * a manager whose owner has finished; do not close the shared instance while it is in use.
+ * Create a manager with the selected family providers using [create]. The manager owns those provider instances and
+ * closes them when its owner calls [close].
  */
 interface PermissionManager {
     /**
@@ -123,23 +123,26 @@ interface PermissionManager {
     fun close()
 
     companion object {
-        private val sharedInstance: PermissionManager by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { create() }
-
         /**
-         * Returns the process-wide manager, lazily initialized with the default configuration on first access.
-         * Reuse it across owners and do not call [close] while the app still depends on it.
+         * Creates a new manager using only [providers] for permission and device-service handling.
+         * The manager owns the providers and closes them when [PermissionManager.close] is called.
          */
-        fun getInstance(): PermissionManager = sharedInstance
-
-        /** Creates a new, independently owned manager using [config]. The owner must call [PermissionManager.close] when finished. */
         @OptIn(ExperimentalCoroutinesApi::class)
-        fun create(config: PermissionManagerConfig = PermissionManagerConfig()): PermissionManager =
-            createPermissionManager(
-                components = createPlatformComponents(config),
+        fun create(
+            providers: List<PermissionProvider>,
+            config: PermissionManagerConfig = PermissionManagerConfig(),
+        ): PermissionManager {
+            val selectedProviders = providers.toList()
+            selectedProviders.forEach { it.configure(config) }
+            validatePermissionProviders(selectedProviders)
+            val platform = createPlatformComponents(config)
+            return createPermissionManager(
+                components = composePlatformComponents(selectedProviders, platform),
                 config = config,
                 dispatcher = Dispatchers.Default.limitedParallelism(1),
                 clock = ::currentTimeMillis,
             )
+        }
     }
 }
 

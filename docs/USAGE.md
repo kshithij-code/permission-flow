@@ -1,48 +1,61 @@
 # Usage guide
 
-This guide covers the public features of `permissions-core` and the optional `permissions-compose` helpers. For platform-specific
-manifest keys, Info.plist entries, exact permission mappings, and OS limitations, see the [platform guide](PLATFORMS.md).
+This guide covers the provider-based public API in `permissions-core` and optional `permissions-compose` helpers. Select a separate
+family artifact for each native permission family used by your app. For Android manifest merging and the host-owned iOS `Info.plist`
+keys, see the [platform guide](PLATFORMS.md).
 
 ## 1. Add the module and configure the platform
 
-In this repository, add the module(s) your source set needs:
+Add core plus only the permission-family artifacts your app uses. In this example the app requests location and camera permissions;
+add or remove providers and dependencies together:
 
 ```kotlin
 commonMain.dependencies {
     implementation(project(":permissions-core"))
+    implementation(project(":permissions-location"))
+    implementation(project(":permissions-camera"))
     // Optional, when using the Compose helpers:
     implementation(project(":permissions-compose"))
 }
 ```
 
-The core module provides Android and iOS targets and can be used without Compose. Declare the native permissions your app uses:
+For a published release, use `io.github.kshithij-code:permissions-core:0.1.1` and the matching `permissions-<family>:0.1.1` artifact.
+The current family artifacts are `permissions-location`, `permissions-camera`, `permissions-microphone`, `permissions-notifications`,
+`permissions-photos`, `permissions-videos`, `permissions-audio-media`, `permissions-contacts`, `permissions-calendar`,
+`permissions-speech`, `permissions-motion`, `permissions-bluetooth`, `permissions-system-alert-window`, `permissions-exact-alarms`,
+and `permissions-all-files`. The optional Compose artifact is `io.github.kshithij-code:permissions-compose:0.1.1`.
+
+Core contains shared permission models, request planning and coordination, lifecycle handling, and the provider SPI; it does not
+include native handlers for every family. If an app requests a permission for which it has not supplied a provider, its result is
+`Unsupported`. Declare the native configuration for each selected family:
 
 * Android: add the required `<uses-permission>` entries to the app manifest. The library does not declare dangerous permissions
-  for the app. Android initialization is automatic through a library `ContentProvider`; if your app removes that provider, call
-  `PermissionKit.install(application)` from `Application.onCreate()`.
-* iOS: add the usage-description keys for the capabilities you request to `Info.plist`. A missing key is reported as a configuration
-  error before a request is made.
+  in core; selected Android family artifacts contribute their own manifest declarations, which Gradle merges into the app. Check the
+  [platform guide](PLATFORMS.md#android) for family-specific entries.
+* iOS: add each selected family's required usage-description key to the host app's `Info.plist`. These strings are always the app
+  developer's responsibility: a library artifact cannot insert them into an app's property list. A missing key is reported as a
+  configuration error before a request is made.
+
+Android initialization is automatic through the core library `ContentProvider`; if your app removes that provider, call
+`PermissionKit.install(application)` from `Application.onCreate()`.
 
 See [Android setup and permission mapping](PLATFORMS.md#android) and [iOS setup and permission mapping](PLATFORMS.md#ios).
 
 ## 2. Create and own a manager
 
-`PermissionManager` is the entry point. Choose exactly one ownership pattern for the instance you share:
+`PermissionManager` is the entry point. Pass one provider instance per selected family. The manager owns the providers and closes them
+when you close the manager:
 
 ```kotlin
-// Process-wide manager, initialized once with the default configuration.
-val sharedManager = PermissionManager.getInstance()
-
-// Or create an independently configured manager owned by this app/DI scope.
 val manager = PermissionManager.create(
-    PermissionManagerConfig(reconcileOnForeground = true),
+    providers = listOf(LocationPermissionProvider(), CameraPermissionProvider()),
+    config = PermissionManagerConfig(reconcileOnForeground = true),
 )
 ```
 
-`getInstance()` always returns the same process-wide manager and uses the default configuration. It cannot be configured by a later
-call. Reuse it across screens and do not call `close()` while the app still uses it. Each `create()` call creates an independent
-manager with its own permission/group/service state and event stream; close that manager when its owner is finished. Do not create
-and close a manager as a screen-level convenience if other screens depend on it.
+Every `create()` call creates an independent manager with its own permission/group/service state and event stream; create it in an
+application or dependency-injection scope and close it when that owner is finished. There is no implicit all-family default manager;
+you choose the native handlers explicitly.
 
 `PermissionManagerConfig` controls custom permission dependencies, foreground reconciliation, event buffer capacity, and iOS request
 options. See [configuration](#9-configuration) below.
@@ -264,10 +277,9 @@ when (event) {
 }
 ```
 
-PermissionKit's Android permission-status reads check access rather than using the protected resource; its Bluetooth service monitor
-reports `Unknown` if a permission-gated adapter read fails. The sample app does not open a camera or start location work. If the
-process still crashes, inspect the crash stack trace for the app or SDK call using the revoked capability. Do not close
-`PermissionManager.getInstance()` when a Compose screen leaves composition; the shared manager must remain alive while the app uses it.
+Permission providers check access through platform permission APIs rather than opening the protected resource. Android Bluetooth
+service monitoring reports `Unknown` if a permission-gated adapter read fails. A permission family without a selected provider is
+`Unsupported`; do not add every family module unless the app uses those capabilities.
 
 ## 7. Monitor device services
 
@@ -319,7 +331,10 @@ val config = PermissionManagerConfig(
         preciseLocationPurposeKey = null,
     ),
 )
-val manager = PermissionManager.create(config)
+val manager = PermissionManager.create(
+    providers = listOf(LocationPermissionProvider(), NotificationsPermissionProvider()),
+    config = config,
+)
 ```
 
 * `dependencies` adds or overrides platform dependency rules per permission.
@@ -330,7 +345,7 @@ val manager = PermissionManager.create(config)
 * `ios.preciseLocationPurposeKey` optionally requests temporary full location accuracy. The key must exist in
   `NSLocationTemporaryUsageDescriptionDictionary`; otherwise leave this unset. See the [iOS plist table](PLATFORMS.md#ios).
 
-Configuration only applies to managers created with `create(config)`. The shared `getInstance()` manager always uses defaults.
+Configuration is applied to the selected provider instances when `create` constructs the manager.
 
 ## 10. Compose helpers
 
@@ -358,7 +373,7 @@ fun CameraPermissionContent(manager: PermissionManager) {
 `rememberPermissionState` returns nullable state until the permission is known; `rememberPermissionStates` collects the full map,
 and `rememberGroupState` collects one nullable group state. `PermissionEventEffect` collects events only while in composition and
 uses the latest callback. Register or request permissions through the manager as needed. The manager itself should outlive a screen
-if it is shared elsewhere; do not close a shared manager from a composable's disposal callback.
+if it is shared elsewhere; close it only from the owner that created it.
 
 ## 11. Available permissions
 
@@ -376,7 +391,6 @@ being requested. The exact platform and OS-version mapping is maintained in the 
 
 ## 12. Close and cleanup
 
-Call `close()` on an independently created manager when its owner is finished. This cancels its manager scope and releases platform
-observers/resources; queued work is cancelled. Do not close `PermissionManager.getInstance()` while any application component may
-still use it. If the app needs a custom lifecycle or configuration, create and own a separate manager instead of relying on the
-process-wide instance.
+Call `close()` on a manager when its owner is finished. This cancels its manager scope and releases provider and platform
+observers/resources; queued work is cancelled. Each manager has a single owner and uses only the providers passed to its `create`
+call. Create the manager in an application or dependency-injection scope if multiple screens share it.

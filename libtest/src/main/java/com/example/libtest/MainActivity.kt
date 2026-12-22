@@ -24,6 +24,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,9 @@ import dev.permissionkit.SettingsTarget
 import dev.permissionkit.compose.PermissionEventEffect
 import dev.permissionkit.compose.rememberGroupState
 import dev.permissionkit.compose.rememberPermissionStates
+import dev.permissionkit.location.LocationPermissionProvider
+import dev.permissionkit.notifications.NotificationsPermissionProvider
+import dev.permissionkit.photos.PhotosPermissionProvider
 import kotlinx.coroutines.launch
 
 private val demoPermissionGroup = PermissionGroup(
@@ -62,8 +66,8 @@ private val demoPermissionGroup = PermissionGroup(
 
 private val demoPermissions = listOf(
     Permission.FineLocation,
-//    Permission.Camera,
     Permission.Notifications,
+    Permission.Photos,
 )
 
 class MainActivity : ComponentActivity() {
@@ -72,22 +76,30 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             KmppermissionsTheme {
-                val manager = remember { PermissionManager.getInstance() }
+                val manager = remember {
+                    PermissionManager.create(
+                        providers = listOf(
+                            LocationPermissionProvider(),
+                            NotificationsPermissionProvider(),
+                            PhotosPermissionProvider(),
+                        ),
+                    )
+                }
+                DisposableEffect(manager) { onDispose { manager.close() } }
                 LaunchedEffect(manager) {
                     manager.register(demoPermissionGroup).join()
-                    manager.observe(Permission.Camera).collect{
+                    manager.observe(Permission.Photos).collect {
                         Log.d("MainActivity", "onCreate: $it")
                     }
                 }
-                PermissionDemo()
+                PermissionDemo(manager)
             }
         }
     }
 }
 
 @androidx.compose.runtime.Composable
-private fun PermissionDemo() {
-    val manager = remember { PermissionManager.getInstance() }
+private fun PermissionDemo(manager: PermissionManager) {
     val scope = rememberCoroutineScope()
     val permissionStates by rememberPermissionStates(manager)
     val groupState by rememberGroupState(manager, demoPermissionGroup.name)
@@ -168,12 +180,12 @@ private fun PermissionDemo() {
             OutlinedButton(
                 onClick = {
                     scope.launch {
-                        val result = manager.request(Permission.Camera)
-                        latestEvent = "Camera request: ${result.state} (${result.outcome})"
+                        val result = manager.request(Permission.Photos)
+                        latestEvent = "Photos request: ${result.state} (${result.outcome})"
                     }
                 },
             ) {
-                Text("Request optional camera")
+                Text("Request photos")
             }
             OutlinedButton(
                 onClick = {
@@ -247,6 +259,7 @@ private fun Permission.displayName(): String = when (this) {
     Permission.FineLocation -> "Fine location"
     Permission.Camera -> "Camera"
     Permission.Notifications -> "Notifications"
+    Permission.Photos -> "Photos"
     else -> id
 }
 

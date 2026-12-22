@@ -1,4 +1,7 @@
-# Platform setup, mapping and limitations
+# Platform setup, family mapping and limitations
+
+Each family is an opt-in artifact that depends on `permissions-core`. Include the module for every permission family the app uses;
+the core artifact has no implicit all-family native delegate. Without a selected provider, a permission resolves as `Unsupported`.
 
 ## Android
 
@@ -8,22 +11,25 @@ If you strip providers: call `PermissionKit.install(application)` in `Applicatio
 The dialogs are hosted by whichever `ComponentActivity` is current (via `ActivityResultRegistry.register(key, contract, callback)`, which needs no `onCreate` registration). `Activity`/`Fragment` never appear in the common API.
 
 ### Declare what you use (app manifest)
-The library declares **no** dangerous permissions. A missing entry yields a `PermissionConfigurationError` and a `Failed` request.
+`permissions-core` does not declare family permissions. Each selected Android artifact contributes its applicable `<uses-permission>`
+entries through its library manifest; Android Gradle Plugin merges those entries into the host app. Review the merged manifest and
+the module list whenever changing the selected families. Missing required entries are reported as `PermissionConfigurationError`.
 
-| Library permission | Manifest entries / API behaviour |
+| Artifact | Permissions / Android behavior |
 |---|---|
-| `FineLocation` | `ACCESS_FINE_LOCATION` **and** `ACCESS_COARSE_LOCATION` (both are requested together; required on Android 12+). "Approximate only" ⇒ Fine `Limited`, Coarse `Granted` |
-| `CoarseLocation` | `ACCESS_COARSE_LOCATION` |
-| `BackgroundLocation` | `ACCESS_BACKGROUND_LOCATION` (API 29+, always staged after foreground; API 30+ the system sends the user to Settings). Below 29 it equals foreground access |
-| `Camera` / `Microphone` | `CAMERA` / `RECORD_AUDIO` |
-| `Notifications` | `POST_NOTIFICATIONS` (API 33+). Below 33: only enabled/disabled is readable (disabled ⇒ `PermanentlyDenied`), cannot be requested, use `openSettings()` |
-| `Photos` / `Videos` | API 34+: `READ_MEDIA_IMAGES`/`READ_MEDIA_VIDEO` + `READ_MEDIA_VISUAL_USER_SELECTED` (selected-only access ⇒ `Limited`); API 33: `READ_MEDIA_*`; ≤32: `READ_EXTERNAL_STORAGE` |
-| `AudioMedia` | `READ_MEDIA_AUDIO` (33+), else `READ_EXTERNAL_STORAGE` |
-| `Contacts` / `Calendar` | `READ_CONTACTS` / `READ_CALENDAR` |
-| `Motion` | `ACTIVITY_RECOGNITION` (29+), always granted below |
-| `BluetoothScan/Connect/Advertise` | API 31+: `BLUETOOTH_SCAN/CONNECT/ADVERTISE`. Below 31: Scan maps to `ACCESS_FINE_LOCATION`, others are install-time (Granted) |
-| `SystemAlertWindow`, `ScheduleExactAlarms`, `ManageAllFiles` | `SYSTEM_ALERT_WINDOW`, `SCHEDULE_EXACT_ALARM` (31+), `MANAGE_EXTERNAL_STORAGE` (30+). **Special access**: the request opens the system Settings screen and the result is read when you return |
-| `Speech` | Unsupported on Android (use `Microphone`) |
+| `permissions-location` | `FineLocation`: `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION` requested together; approximate-only ⇒ Fine `Limited`, Coarse `Granted`. `CoarseLocation`: `ACCESS_COARSE_LOCATION`. `BackgroundLocation`: `ACCESS_BACKGROUND_LOCATION` (API 29+, staged after foreground); below API 29 it follows foreground access. |
+| `permissions-camera` | `CAMERA` |
+| `permissions-microphone` | `RECORD_AUDIO` |
+| `permissions-notifications` | `POST_NOTIFICATIONS` (API 33+). Below API 33, enabled/disabled is readable but not requestable; disabled reports `PermanentlyDenied`. |
+| `permissions-photos` / `permissions-videos` | API 34+: `READ_MEDIA_IMAGES` / `READ_MEDIA_VIDEO` with `READ_MEDIA_VISUAL_USER_SELECTED` (selected-only ⇒ `Limited`); API 33: `READ_MEDIA_*`; API 32 and below: `READ_EXTERNAL_STORAGE`. |
+| `permissions-audio-media` | `READ_MEDIA_AUDIO` (API 33+), otherwise `READ_EXTERNAL_STORAGE`. |
+| `permissions-contacts` / `permissions-calendar` | `READ_CONTACTS` / `READ_CALENDAR`. |
+| `permissions-motion` | `ACTIVITY_RECOGNITION` (API 29+), always granted below API 29. |
+| `permissions-bluetooth` | API 31+: `BLUETOOTH_SCAN`, `BLUETOOTH_CONNECT`, `BLUETOOTH_ADVERTISE`; below API 31, Scan uses `ACCESS_FINE_LOCATION` and Connect/Advertise are install-time grants. The module limits its legacy location declaration to API 30. |
+| `permissions-system-alert-window` | `SYSTEM_ALERT_WINDOW`; special access opens Settings and is re-read when the user returns. Below API 23 it is treated as granted. |
+| `permissions-exact-alarms` | `SCHEDULE_EXACT_ALARM` (API 31+); special access opens Settings. Below API 31 it is treated as granted. |
+| `permissions-all-files` | `MANAGE_EXTERNAL_STORAGE` (API 30+); special access opens Settings. Older Android versions use legacy storage permissions. |
+| `permissions-speech` | Unsupported on Android; use `permissions-microphone` for recording permission. |
 
 ### Deriving NotDetermined / Denied / PermanentlyDenied
 Not granted and never requested by us ⇒ `NotDetermined` (flag in `SharedPreferences`);
@@ -39,26 +45,32 @@ rationale should show ⇒ `Denied`; otherwise after we asked ⇒ `PermanentlyDen
 
 ## iOS
 
-### Info.plist (a missing key makes iOS **crash** on request; the library blocks the request and reports `MissingInfoPlistKey`)
+### Host app `Info.plist`
 
-| Permission | Key |
-|---|---|
-| Fine/Coarse location | `NSLocationWhenInUseUsageDescription` |
-| Background location | + `NSLocationAlwaysAndWhenInUseUsageDescription` (and `UIBackgroundModes: location` only if you actually track in background) |
-| Precise location upgrade (optional) | `NSLocationTemporaryUsageDescriptionDictionary` + `IosOptions.preciseLocationPurposeKey` |
-| Camera / Microphone | `NSCameraUsageDescription` / `NSMicrophoneUsageDescription` |
-| Photos / Videos | `NSPhotoLibraryUsageDescription` |
-| Contacts | `NSContactsUsageDescription` |
-| Calendar | `NSCalendarsFullAccessUsageDescription` (iOS 17+) / `NSCalendarsUsageDescription` |
-| Speech | `NSSpeechRecognitionUsageDescription` |
-| Motion | `NSMotionUsageDescription` |
-| Bluetooth | `NSBluetoothAlwaysUsageDescription` |
-| Notifications | none |
+Only add the keys for selected families. These usage-description strings must be supplied by the host app developer in the app's
+`Info.plist`; Swift/Kotlin library modules cannot insert them automatically. iOS may terminate the app if a protected API is requested
+without its required key, so providers validate configuration and report `MissingInfoPlistKey` before requesting.
+
+| Artifact | Permission family | Host-app key(s) |
+|---|---|---|
+| `permissions-location` | Fine / Coarse location | `NSLocationWhenInUseUsageDescription` |
+| `permissions-location` | Background location | Plus `NSLocationAlwaysAndWhenInUseUsageDescription`; add `UIBackgroundModes: location` only if tracking in the background. |
+| `permissions-location` | Optional temporary full-accuracy upgrade | `NSLocationTemporaryUsageDescriptionDictionary` entry matching `IosOptions.preciseLocationPurposeKey`. |
+| `permissions-camera` | Camera | `NSCameraUsageDescription` |
+| `permissions-microphone` | Microphone | `NSMicrophoneUsageDescription` |
+| `permissions-photos` / `permissions-videos` | Photo/video library | `NSPhotoLibraryUsageDescription` |
+| `permissions-contacts` | Contacts | `NSContactsUsageDescription` |
+| `permissions-calendar` | Calendar | `NSCalendarsFullAccessUsageDescription` (iOS 17+) or `NSCalendarsUsageDescription` on earlier iOS. |
+| `permissions-speech` | Speech recognition | `NSSpeechRecognitionUsageDescription` |
+| `permissions-motion` | Motion | `NSMotionUsageDescription` |
+| `permissions-bluetooth` | Bluetooth | `NSBluetoothAlwaysUsageDescription` |
+| `permissions-notifications` | Notifications | No usage-description key. |
+| `permissions-audio-media` and Android-only special-access artifacts | Unsupported on iOS | No key; the provider reports `Unsupported`. |
 
 ### State mapping
 | Framework | Mapping |
 |---|---|
-| CoreLocation | WhenInUse/Always + full accuracy ⇒ Fine `Granted`; on iOS 14+, reduced accuracy ⇒ Fine `Limited`, Coarse `Granted`; Background only with `Always`; denied ⇒ `PermanentlyDenied`; restricted ⇒ `Restricted` |
+| CoreLocation (`permissions-location`) | WhenInUse/Always + full accuracy ⇒ Fine `Granted`; on iOS 14+, reduced accuracy ⇒ Fine `Limited`, Coarse `Granted`; Background only with `Always`; denied ⇒ `PermanentlyDenied`; restricted ⇒ `Restricted` |
 | AVFoundation / Contacts / Speech / Motion | authorized ⇒ Granted, denied ⇒ PermanentlyDenied, restricted ⇒ Restricted (iOS 18 limited contacts ⇒ Limited) |
 | Photos | `.limited` ⇒ `Limited` |
 | UserNotifications | provisional ⇒ `Limited`, ephemeral ⇒ `Granted` |
@@ -67,11 +79,11 @@ rationale should show ⇒ `Denied`; otherwise after we asked ⇒ `PermanentlyDen
 | Android-only permissions | `Unsupported` |
 
 ### iOS limitations
-* **"Always" location** can be requested only once, as an upgrade after "When in use", and the delegate may not fire if the user keeps "While Using". The library detects the system alert by watching the app resign/become active and returns when it is dismissed; if no alert appears within ~1.2 s it assumes none was shown. This is a heuristic.
+* **"Always" location** can be requested only as an upgrade after "When in use". A request waits for the location authorization callback; on systems where the authorization does not change, it returns after the provider's bounded wait and reports the latest status.
 * Once a permission was asked, iOS never prompts again: use `openSettings()`.
 * Changing a permission in Settings may terminate the app on some iOS versions; state is re-read on relaunch.
 * CoreMotion has no request API; the first activity query raises the prompt.
-* Bluetooth service state is `Unknown` until Bluetooth permission is decided (touching the manager earlier would prompt). A Bluetooth permission request waits up to 30 seconds for an authorization callback, then returns the latest status rather than blocking later queued requests indefinitely.
+* The selected `permissions-bluetooth` provider reports Bluetooth service state as `Unknown` until authorization is decided; it does not instantiate the native manager early. A Bluetooth permission request waits up to 30 seconds for an authorization callback.
 * iOS 14-only Photos access-level and precise-location APIs are guarded; older iOS versions use the legacy Photos APIs and treat location authorization as full accuracy.
 * Foreground = `WillEnterForeground`; system alerts (permission dialogs) do not count as backgrounding.
 * The iOS 17 calendar API and iOS 18 contacts status require a recent Xcode SDK.

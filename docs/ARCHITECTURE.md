@@ -2,20 +2,24 @@
 
 ## 1. The idea in one paragraph
 
-Platform code only does two things: **read** a permission's state and **perform one native request**. Everything else
-(deciding what changed, which event to emit, queueing, staging, groups) is common code. Every source of change funnels
-through **one** function, so a transition is computed once and emitted once.
+`permissions-core` retains public permission models, request planning/coordination, state reconciliation, and lifecycle handling.
+Native permission operations live in opt-in family artifacts. The app supplies only the selected providers through the core-owned
+`PermissionProvider` SPI; the composed manager routes each permission and service to its provider. Everything else (events, groups,
+queueing, dependency staging) remains shared, and every state change funnels through one reconciliation engine.
 
 ## 2. Component map
 
 ```
- Platform (androidMain / iosMain)            Common (commonMain)
- ┌──────────────────────────────┐
- │ PlatformPermissionDelegate   │◄──── status() / request(batch) / partition() / configurationError()
- │ AppLifecycleObserver         │────► Foreground / Background
- │ DeviceServiceMonitor         │────► state() / changes()
- └──────────────────────────────┘
-          │ native callbacks, lifecycle, request results
+ App ── selected family providers ──► PermissionProvider SPI in permissions-core
+  │                                      │
+  └── PermissionManager.create(...) ────┘
+                                         │
+                                         ▼
+                              Shared engine and registries
+          AppLifecycleObserver ─────► Foreground / Background
+          Provider service flows ───► state() / changes()
+          Native status / request results
+          │
           ▼
  ┌────────────────────────────────────────────────────────────────────────┐
  │ PermissionReconciliationEngine  (one Mutex = the ONLY writer of state) │
@@ -26,14 +30,17 @@ through **one** function, so a transition is computed once and emitted once.
    StateFlow<Map<Permission,Result>>  SharedFlow<PermissionEvent>
    (+ group states)                   (replay 0, buffer N, DROP_OLDEST)
              ▲
- PermissionRequestCoordinator ── FIFO queue → RequestPlanner (dependency stages) → delegate.request()
+ PermissionRequestCoordinator ── FIFO queue → RequestPlanner (dependency stages) → selected provider requests
              ▲
  DefaultPermissionManager  ← the public PermissionManager API
 ```
 
-| Spec item | Class | File |
+| Component | Contract / implementation | File |
 |---|---|---|
-| Platform observers | `PlatformPermissionDelegate`, `AppLifecycleObserver`, `DeviceServiceMonitor` | `internal/PlatformContracts.kt` |
+| Provider SPI | `PermissionProvider` | `PermissionProvider.kt` |
+| Selected provider composition | `SelectedPermissionDelegate`, `SelectedDeviceServiceMonitor` | `internal/ProviderComposition.kt` |
+| Platform settings fallback | `SettingsOpener` | Platform `*SettingsDelegate` actuals |
+| Platform lifecycle | `AppLifecycleObserver` | `internal/PlatformContracts.kt` and platform actuals |
 | State registry | `PermissionStateRegistry`, `PermissionGroupRegistry` | `internal/Registries.kt` |
 | Reconciliation engine | `PermissionReconciliationEngine` | `internal/ReconciliationEngine.kt` |
 | Event dispatcher | `PermissionEventDispatcher` | `internal/Registries.kt` |
@@ -99,7 +106,7 @@ Triggers (all call the same engine):
 
 1. `register` → read states, `InitialSnapshot`.
 2. **App foreground** → `reconcileAll(AppForeground)` + service refresh. This is the universal fallback, and it also covers returning from Settings.
-3. **Native callbacks** where they exist (iOS `locationManagerDidChangeAuthorization`, CoreBluetooth) → `reconcileOnly(...)`.
+3. **Native callbacks** where provided (for example location and Bluetooth provider callbacks) → `reconcileOnly(...)`.
 4. **After every request** → the delegate's fresh statuses are applied via `reconcile(observed, Request, requestId)`.
 5. `reconcileNow()` (advanced, manual).
 
@@ -124,10 +131,11 @@ worker (single coroutine): for each dependency stage → for each native batch �
 * **Duplicates:** a `pending` map (permission → request) makes concurrent identical requests share one prompt.
 * **Dependencies:** `Dependency(anyOf = [...])`. `RequestPlanner.expand` pulls in missing prerequisites; `stages` layers them topologically; a
   stage only runs if its prerequisites now have access, otherwise the result is `DependencyNotSatisfied`.
-  Defaults come from the platform delegate (Android: Background→Fine|Coarse only on API 29+; iOS: always) and can be extended via `PermissionManagerConfig.dependencies`.
+  Defaults come from the selected providers (location: Background→Fine|Coarse on Android API 29+ and iOS) and can be extended via `PermissionManagerConfig.dependencies`.
   Cycles are rejected at `create()`.
-* **Batching:** `delegate.partition(stage)`. Android: all runtime permissions in one system dialog, each Settings-based permission alone.
-  iOS: permissions sharing one native authorization together (Fine+Coarse; Photos+Videos; the Bluetooth trio), everything else one by one.
+* **Batching:** each selected provider partitions its permissions into compatible native requests. Android runtime permissions may share
+  one dialog; Settings-based special access is requested one at a time. iOS providers batch only permissions sharing the same native
+  authorization (for example the three Bluetooth permissions within `permissions-bluetooth`).
 * **Partial grants:** each permission gets its own `PermissionRequestResult`; `PermissionBatchResult.granted / notGranted / partiallyGranted`.
 * **Cancellation:**
   * cancelled while queued and nobody else waits → skipped (`PermissionRequestCancelled(whileInFlight=false)`).
@@ -141,9 +149,9 @@ worker (single coroutine): for each dependency stage → for each native batch �
 
 * All internal coroutines run on a single-parallelism dispatcher (`Dispatchers.Default.limitedParallelism(1)`); tests inject their own.
 * Shared mutable state is guarded: registry writes by the engine `Mutex`, request bookkeeping by the coordinator `Mutex`, flags by `StateFlow`.
-* Android UI work (`ActivityResultRegistry`, lifecycle observers) hops to `Dispatchers.Main.immediate`; iOS `CLLocationManager` is created on the main thread.
+* Android UI work (`ActivityResultRegistry`, lifecycle observers) hops to `Dispatchers.Main.immediate`; providers create UI-bound native objects on their required threads.
 * Cleanup: lifecycle/receiver/camera observers are `callbackFlow`s whose `awaitClose` unregisters them when the manager scope is cancelled; iOS notification tokens are removed in `close()`.
-* `PermissionManager.getInstance()` lazily provides one process-wide manager using the default configuration; `PermissionManager.create(config)` creates independent managers. Do not close the shared instance while it is in use. Android's `Application` reference (needed, set once) and `WeakReference` activity tracker remain shared platform state; each manager has its own registries.
+* `PermissionManager.create(providers, config)` creates an independently owned manager with only those providers. There is no implicit all-family singleton or compatibility bundle. Android's `Application` reference and activity tracker are shared platform bootstrap state; each manager owns its providers, registries, and service subscriptions.
 
 ## 9. Device services
 
@@ -153,30 +161,26 @@ Events fire only for known→known changes; `Unknown → known` updates `service
 
 | | Android | iOS |
 |---|---|---|
-| Location | `isLocationEnabled` + provider/mode broadcasts | `locationServicesEnabled` + delegate callback |
-| Bluetooth | adapter state broadcast; if reading the adapter requires missing/revoked `BLUETOOTH_CONNECT`, state is `Unknown` | `CBCentralManager` state, only created after authorization is decided (avoids a surprise prompt) |
+| Location (`permissions-location`) | `isLocationEnabled` + provider/mode broadcasts | `locationServicesEnabled` + location delegate callback |
+| Bluetooth (`permissions-bluetooth`) | adapter state broadcast; if reading the adapter requires missing/revoked `BLUETOOTH_CONNECT`, state is `Unknown` | `CBCentralManager` state, only created after authorization is decided (avoids a surprise prompt) |
 | NFC | adapter state broadcast | Unsupported |
-| Camera | `CameraManager` availability callback (Disabled = all cameras in use) | static check, no change notifications |
+| Camera (`permissions-camera`) | `CameraManager` availability callback (Disabled = all cameras in use) | static check and device connection notifications |
 
-## 10. Verification status
+## 10. Validation strategy
 
-Verified in the current Windows/Android environment:
+* Compile `permissions-core`, every selected family artifact, `permissions-compose`, and the Android/CMP sample consumers for their supported targets.
+* Run core composition and orchestration tests, then provider mapping/configuration tests for each family.
+* Verify iOS usage-description keys in the host app and exercise native permission prompts and Settings transitions on devices or simulators.
 
-* `:permissions-core:testDebugUnitTest` — passed.
-* `:permissions-core:connectedDebugAndroidTest`, filtered to `bluetoothStateIsUnknownWhenConnectPermissionHasBeenRevoked` — passed on Android 16. The test reproduced an escaping `SecurityException` before the fix and now confirms the service state falls back to `Unknown`.
-* `:libtest:compileDebugKotlin` — passed after removing disposal-time closure of the shared manager.
+### Existing core test coverage (`commonTest`, with fakes)
 
-The iOS targets were not built (Kotlin/Native Apple-framework builds require macOS and Xcode). Real system permission prompts and Settings transitions still need manual or UI-automation testing.
-
-### Test coverage (commonTest, with `FakeDelegate` / `FakeLifecycle` / `FakeServices`)
-
-initial snapshot · revoked/restored via foreground · no duplicate events · native-callback reconcile · multiple and late subscribers ·
+initial snapshot · selected/absent providers · duplicate provider coverage · revoked/restored via foreground · no duplicate events · native-callback reconcile · multiple and late subscribers ·
 request → state + event + requestId · partial grants · onlyMissing · dependency staging and blocking · duplicate and concurrent requests ·
 queued vs in-flight cancellation · unsupported permissions · configuration errors · platform failure recovery · group transitions ·
 service events · unregister vs groups · planner expand/stages/cycles.
 
 ## 11. Extending
 
-* **New permission:** add an object to `Permission` (+ `Permission.all`), then handle it in `androidSpec(...)` and in the iOS `status/request/configurationError/nativeKey` `when`s. The compiler flags every non-exhaustive `when`.
+* **New permission family:** add any required shared `Permission` model, publish a separate artifact that implements `PermissionProvider`, and contribute only that family's native calls, config validation, manifest declarations, service capabilities, and tests. Do not add a default handler to core.
 * **Custom dependency:** `PermissionManagerConfig(dependencies = mapOf(X to listOf(Dependency(Y))))`.
-* **New platform (e.g. desktop):** implement the three contracts and an `actual createPlatformComponents`.
+* **New platform (e.g. desktop):** implement settings, lifecycle, service platform components, and actual providers for supported families.

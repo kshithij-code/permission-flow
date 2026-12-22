@@ -182,7 +182,7 @@ internal class PermissionRequestCoordinator(
             withContext(NonCancellable) { failRemaining(qr, RequestOutcome.Cancelled, PermissionError(PermissionErrorKind.ManagerClosed, "Manager closed")) }
             throw e
         } catch (t: Throwable) {
-            val err = (t as? PermissionPlatformException)?.error
+            val err = (t as? PermissionProviderException)?.error
                 ?: PermissionError(PermissionErrorKind.PlatformFailure, t.message ?: "Permission request failed", t)
             events.emit(PermissionRequestFailed(qr.id, qr.permissions, err, clock()))
             failRemaining(qr, RequestOutcome.Failed, err)

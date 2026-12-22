@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     alias(libs.plugins.androidApplication)
     alias(libs.plugins.kotlinAndroid)
@@ -7,6 +9,7 @@ plugins {
 repositories {
     google()
     mavenCentral()
+    mavenLocal()
 }
 
 android {
@@ -36,11 +39,14 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    kotlinOptions {
-        jvmTarget = "11"
-    }
     buildFeatures {
         compose = true
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_11)
     }
 }
 
@@ -61,8 +67,9 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
-//    implementation(project(":permissions-core"))
-//    implementation(project(":permissions-compose"))
-    implementation("io.github.kshithij-code:permissions-core:0.1.0")
-    implementation("io.github.kshithij-code:permissions-compose:0.1.0")
+    implementation(project(":permissions-core"))
+    implementation(project(":permissions-compose"))
+    implementation(project(":permissions-location"))
+    implementation(project(":permissions-notifications"))
+    implementation(project(":permissions-photos"))
 }
